@@ -1,0 +1,18 @@
+### Three things to improve
+
+1. **No input validation on the server.** `POST /api/tasks` and `PUT /api/tasks/:id` (`server/server.js`) insert `title`, `priority`, and `due_date` straight from `req.body` with no checks. You can submit an empty title, a `priority` value that isn't `low`/`medium`/`high`, or junk text in `due_date`, and the server will happily save it. The frontend's `<select>` restricts priority in normal use, but anyone calling the API directly (or a future UI bug) can put bad data in the database. I'd add basic validation (e.g. reject empty titles, whitelist the priority values) before the `run(...)` calls.
+
+2. **The whole task list is re-fetched/re-rendered with no loading or error handling.** In `App.jsx`, `fetch("/api/tasks")` in `useEffect` has no `.catch()`, and every other `fetch` call (`addTask`, `toggleDone`, `saveEdit`, `deleteTask`) assumes the request succeeds and calls `res.json()` directly. If the server is down or returns a non-200 status, the UI just silently does nothing (no error message), and there's never a loading indicator while the first fetch is in flight. I'd add error handling and a simple loading/error state so the user isn't left guessing why the page looks empty or unresponsive.
+
+3. **Styling is inline and hard to maintain, and the layout isn't responsive.** Every element in `App.jsx` has its style written inline (`style={{...}}`), the whole page has a hardcoded `width: 900` wrapper and table, and the font is `"Times New Roman"`. This works on a wide desktop screen but breaks on mobile (fixed 900px width causes horizontal scrolling) and makes styling changes tedious since there's no shared stylesheet or component-level styling to update in one place. I'd move styles into a CSS file (or CSS modules) and use relative/responsive widths.
+### Prompts and AI tools used to explore the app
+Used Claude Code (CLI) in this repository. Prompts/approach:
+- "Read through server/server.js, server/db.js, client/src/App.jsx and client/src/main.jsx and explain how a request to add a task flows from the browser to the database and back."
+- "What does vite.config.js's proxy setting do, and why is it needed for this app to work in development?"
+- "Run the app and confirm it actually starts and the API responds, don't just tell me it should work."
+- "Look for anything in this code that looks unsafe, fragile, or would cause problems if I kept building on it."
+
+I read every file AI pointed to myself rather than taking the summary at face value, and had it actually start the dev server and hit `/api/tasks` with curl to prove the app works end-to-end, not just that the code "looks like it should."
+### One thing AI got wrong or missed, and how you noticed
+
+When I first asked for a general "explain this codebase" summary, the explanation described the database as "a real SQLite file accessed via better-sqlite3-style synchronous calls," which glossed over something that actually matters here: `server/db.js` uses `sql.js`, a WebAssembly build of SQLite that keeps the **entire database in memory** and only writes it back to `tasks.db` on disk after every `run()` call (see the `save()` function). That's a meaningfully different model from a normal SQLite driver — it means every write does a full export-and-rewrite of the file, and if the process crashed mid-write you could lose data, which isn't true of a typical on-disk SQLite connection. I caught this by reading `db.js` directly instead of trusting the paraphrase, and noticed the comment on line 1 ("Uses sql.js ... compiled to WebAssembly") and the `save()` function's behavior didn't match the "just a normal SQLite file" framing I'd been given.
